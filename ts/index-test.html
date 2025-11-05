@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>Справочник организаций — Vue</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; }
+    input, button, select { padding: 6px; margin: 4px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+    .modal { position: fixed; top: 30%; left: 50%; transform: translate(-50%, -30%); background: white; padding: 20px; border: 1px solid #ccc; z-index: 1000; }
+    .overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 999; }
+    .pagination { margin-top: 10px; }
+    .pagination button { margin: 0 4px; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div>
+      <input v-model="searchQuery" placeholder="Найти по ФИО..." />
+      <button @click="openAddModal">Добавить</button>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th @click="sortBy('name')">Название {{ sort.field === 'name' ? (sort.dir === 'asc' ? '↑' : '↓') : '' }}</th>
+          <th @click="sortBy('director')">ФИО директора {{ sort.field === 'director' ? (sort.dir === 'asc' ? '↑' : '↓') : '' }}</th>
+          <th>Номер телефона</th>
+          <th>Адрес</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="item in paginatedItems" :key="item.id" @click="openEditModal(item)" style="cursor: pointer;">
+          <td>{{ item.name }}</td>
+          <td>{{ item.director }}</td>
+          <td>{{ item.phone }}</td>
+          <td>{{ item.address.city }}, {{ item.address.street }}, д. {{ item.address.house }}</td>
+          <td @click.stop="removeItem(item.id)" style="cursor: pointer;">X</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="pagination">
+      <button :disabled="currentPage === 1" @click="currentPage--">Назад</button>
+      <span>Стр. {{ currentPage }} из {{ totalPages }}</span>
+      <button :disabled="currentPage === totalPages" @click="currentPage++">Вперёд</button>
+    </div>
+
+    <!-- Modal -->
+    <div v-if="modalVisible" class="overlay" @click="modalVisible = false">
+      <div class="modal" @click.stop>
+        <h3>{{ editingItem ? 'Редактировать организацию' : 'Добавить организацию' }}</h3>
+        <input v-model="modalData.name" placeholder="Название" />
+        <input v-model="modalData.director" placeholder="ФИО директора" />
+        <input v-model="modalData.phone" placeholder="Номер телефона" />
+        <input v-model="modalData.address.city" placeholder="Город" />
+        <input v-model="modalData.address.street" placeholder="Улица" />
+        <input v-model="modalData.address.house" placeholder="Дом" />
+        <div>
+          <button :disabled="!isModalValid" @click="saveItem">{{ editingItem ? 'Сохранить' : 'OK' }}</button>
+          <button @click="modalVisible = false">Отмена</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    const { createApp, ref, computed } = Vue;
+
+    const generateId = () => Math.random().toString(36).substr(2, 9);
+
+    createApp({
+      setup() {
+        const items = ref([
+          {
+            id: generateId(),
+            name: 'ООО "Вектор"',
+            director: 'Иванов И.И.',
+            phone: '+7 000 123 45 67',
+            address: { city: 'г. Москва', street: 'ул. Ленина', house: '1' }
+          },
+          {
+            id: generateId(),
+            name: 'ИП Сидоров',
+            director: 'Сидоров С.С.',
+            phone: '+7 000 56 78 99',
+            address: { city: 'г. Санкт-Петербург', street: 'пр. Невский', house: '2' }
+          }
+        ]);
+
+        const searchQuery = ref('');
+        const sort = ref({ field: 'name', dir: 'asc' });
+        const currentPage = ref(1);
+        const itemsPerPage = 10;
+
+        const modalVisible = ref(false);
+        const editingItem = ref(null);
+        const modalData = ref({
+          name: '',
+          director: '',
+          phone: '',
+          address: { city: '', street: '', house: '' }
+        });
+
+        const filteredAndSorted = computed(() => {
+          let result = [...items.value];
+
+          // Фильтрация
+          if (searchQuery.value) {
+            const q = searchQuery.value.toLowerCase();
+            result = result.filter(item => item.director.toLowerCase().includes(q));
+          }
+
+          // Сортировка
+          result.sort((a, b) => {
+            const aVal = a[sort.value.field].toLowerCase();
+            const bVal = b[sort.value.field].toLowerCase();
+            if (aVal < bVal) return sort.value.dir === 'asc' ? -1 : 1;
+            if (aVal > bVal) return sort.value.dir === 'asc' ? 1 : -1;
+            return 0;
+          });
+
+          return result;
+        });
+
+        const totalPages = computed(() => Math.ceil(filteredAndSorted.value.length / itemsPerPage));
+        const paginatedItems = computed(() => {
+          const start = (currentPage.value - 1) * itemsPerPage;
+          return filteredAndSorted.value.slice(start, start + itemsPerPage);
+        });
+
+        const isModalValid = computed(() => {
+          const d = modalData.value;
+          return d.name && d.director && d.phone &&
+                 d.address.city && d.address.street && d.address.house;
+        });
+
+        const sortBy = (field) => {
+          if (sort.value.field === field) {
+            sort.value.dir = sort.value.dir === 'asc' ? 'desc' : 'asc';
+          } else {
+            sort.value.field = field;
+            sort.value.dir = 'asc';
+          }
+          currentPage.value = 1;
+        };
+
+        const openAddModal = () => {
+          editingItem.value = null;
+          modalData.value = {
+            name: '',
+            director: '',
+            phone: '',
+            address: { city: '', street: '', house: '' }
+          };
+          modalVisible.value = true;
+        };
+
+        const openEditModal = (item) => {
+          editingItem.value = item;
+          modalData.value = JSON.parse(JSON.stringify(item));
+          modalVisible.value = true;
+        };
+
+        const saveItem = () => {
+          if (editingItem.value) {
+            const idx = items.value.findIndex(i => i.id === editingItem.value.id);
+            items.value.splice(idx, 1, { ...modalData.value, id: editingItem.value.id });
+          } else {
+            items.value.push({ ...modalData.value, id: generateId() });
+          }
+          modalVisible.value = false;
+        };
+
+        const removeItem = (id) => {
+          items.value = items.value.filter(i => i.id !== id);
+          if (paginatedItems.value.length === 0 && currentPage.value > 1) {
+            currentPage.value--;
+          }
+        };
+
+        return {
+          searchQuery,
+          sort,
+          currentPage,
+          totalPages,
+          paginatedItems,
+          modalVisible,
+          editingItem,
+          modalData,
+          isModalValid,
+          sortBy,
+          openAddModal,
+          openEditModal,
+          saveItem,
+          removeItem
+        };
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
